@@ -12,7 +12,7 @@ infra/
 ├── data/           # mariadb, postgres, redis, meilisearch
 ├── git/            # gitea + actions runner
 ├── maintenance/    # watchtower (auto image updates)
-├── metrics/        # grafana, influxdb2, prometheus
+├── metrics/        # grafana, influxdb2, loki, prometheus
 ├── notes/          # joplin, trilium
 ├── notifications/  # ntfy
 └── security/       # vaultwarden
@@ -35,9 +35,12 @@ media/
 
 ## Usage
 
-1. Copy `.env.example` to `.env` in the stack directory. The attic stack also ships
-   `attic.toml.example`; copy it to the host path the compose file mounts
-   (`/srv/docker/appdata/attic/attic.toml`) and edit that copy.
+1. Copy `.env.example` to `.env` in the stack directory. Two stacks also ship a config
+   template that has to be copied to the host path the compose file mounts: the attic
+   stack's `attic.toml.example` (`/srv/docker/appdata/attic/attic.toml`) and the metrics
+   stack's `loki-config.yml.example` (`/srv/docker/appdata/loki/config.yml`). Edit the copy
+   on the host, and remember it must exist before the first start - otherwise Docker
+   creates an empty directory at the mount point.
 2. Fill in real values. Never commit `.env`.
 3. Deploy locally with `docker compose up -d` from the stack directory.
 4. In Portainer, create one stack per directory and set the compose path to `infra/<stack>/docker-compose.yml`.
@@ -105,7 +108,8 @@ Rules of thumb when adding the label:
   moving either, so the label would do nothing in both cases.
 - Do not label stateful or irreversible services: `infra/data/*`, `media/cloud/nextcloud`,
   `media/cloud/syncthing`, `media/photos` DB, `media/photos/photoprism`, `infra/notes/trilium`,
-  `media/ai/open-webui`, `media/ai/n8n`, `media/downloads/xunlei`, `media/cloud/openlist`.
+  `media/ai/open-webui`, `media/ai/n8n`, `media/downloads/xunlei`, `media/cloud/openlist`,
+  `infra/metrics/loki`.
   They migrate data or hold sessions on startup and have no rollback path.
 - `WATCHTOWER_ROLLING_RESTART` stays `false` in both instances. Watchtower validates the
   whole filtered set at startup and exits non-zero if *any* managed container has a

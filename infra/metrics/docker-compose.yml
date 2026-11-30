@@ -41,7 +41,35 @@ services:
     networks:
       - portainer_default
     volumes:
-      - /srv/docker/appdata/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
+      - /srv/docker/appdata/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - /srv/docker/appdata/prometheus/data:/prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --web.enable-lifecycle
+  # Loki - access-log store for per-URL queries (nginx on 192.168.16.246 pushes
+  # here via Alloy). Prometheus cannot answer "how many hits did this URL get":
+  # the stub_status metrics are global aggregates only.
+  #
+  # Setup on the infra host, before the first start:
+  #   mkdir -p /srv/docker/appdata/loki/data
+  #   chown -R 10001:10001 /srv/docker/appdata/loki/data   # image runs as 10001
+  #   cp loki-config.yml.example /srv/docker/appdata/loki/config.yml
+  #     (it must exist first: Docker creates an empty *directory* at the mount
+  #      point otherwise)
+  # No watchtower label: Loki holds the log store, so upgrades are by hand.
+  loki:
+    image: grafana/loki:3.7.11
+    container_name: loki
+    restart: always
+    ports:
+      - ${LOKI_HTTP_PORT:-3100}:3100
+    networks:
+      - portainer_default
+    volumes:
+      - /srv/docker/appdata/loki/config.yml:/etc/loki/config.yml:ro
+      - /srv/docker/appdata/loki/data:/loki
+    command: -config.file=/etc/loki/config.yml
 networks:
   portainer_default:
     external: true

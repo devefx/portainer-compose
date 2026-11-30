@@ -1,0 +1,57 @@
+# Template for the Loki configuration.
+#
+# Nothing in this repository reads this file. Copy it to the host path that the
+# compose file mounts, then edit that copy:
+#   mkdir -p /srv/docker/appdata/loki/data
+#   chown -R 10001:10001 /srv/docker/appdata/loki/data   # the image runs as 10001
+#   cp loki-config.yml.example /srv/docker/appdata/loki/config.yml
+#
+# The config file must exist *before* the first `docker compose up`: if it is
+# missing, Docker creates an empty directory at the mount point and Loki aborts
+# reading it (same trap as infra/cache/attic).
+#
+# Single-binary mode: tsdb index + filesystem chunks, no object store. Every
+# label that lands here is indexed, so the nginx log pipeline keeps `uri` and
+# `status` in the log body (queried with `| json`) instead of making them labels.
+
+auth_enabled: false
+
+server:
+  http_listen_port: 3100
+
+common:
+  # Single binary, no cluster: the ring must be in-memory. The default is
+  # consul at localhost:8500, which fails startup when no consul is running.
+  instance_addr: 127.0.0.1
+  path_prefix: /loki
+  replication_factor: 1
+  ring:
+    kvstore:
+      store: inmemory
+  storage:
+    filesystem:
+      chunks_directory: /loki/chunks
+      rules_directory: /loki/rules
+
+schema_config:
+  configs:
+    - from: 2024-01-01
+      store: tsdb
+      object_store: filesystem
+      schema: v13
+      index:
+        prefix: index_
+        period: 24h
+
+limits_config:
+  retention_period: 720h
+  reject_old_samples_max_age: 168h
+  # `sum by (uri)` over the nginx access log easily exceeds Loki's default of
+  # 500 series, which fails the query outright instead of truncating it.
+  max_query_series: 5000
+  max_entries_limit_per_query: 5000
+
+compactor:
+  working_directory: /loki/compactor
+  delete_request_store: filesystem
+  retention_enabled: true
