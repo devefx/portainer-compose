@@ -51,6 +51,27 @@ services:
       - 5960:8000
     networks:
       - portainer_default
+  mcp-telegram:
+    # No registry image: built from upstream source on first start.
+    build:
+      context: https://github.com/mcp-telegram/mcp-telegram.git
+    image: mcp-telegram:latest
+    container_name: mcp-telegram
+    restart: unless-stopped
+    # Persistent daemon: single owner of the Telegram connection, no stdio.
+    command: serve
+    environment:
+      - TZ=Asia/Shanghai
+      - TELEGRAM_API_ID=${TELEGRAM_API_ID}
+      - TELEGRAM_API_HASH=${TELEGRAM_API_HASH}
+      # Replaces the default home+temp roots; paths outside are refused.
+      - MCP_TELEGRAM_FILE_DIRS=/media
+    volumes:
+      # Session + owner socket: treat as a credential.
+      - /srv/docker/appdata/mcp-telegram:/root/.mcp-telegram
+      - /mnt/nas/media/telegram:/media
+    networks:
+      - portainer_default
 networks:
   portainer_default:
     external: true

@@ -30,7 +30,7 @@ media/
 ├── smart-home/    # home-assistant (reserved)
 ├── web/           # nginx (static files), miniserve
 ├── tools/         # it-tools
-└── custom/        # vidlens-server, telegram-assistant
+└── custom/        # vidlens-server, telegram-assistant, mcp-telegram
 ```
 
 ## Usage
@@ -49,6 +49,87 @@ media/
 
 - `.env.example` documents every key used by the compose file.
 - For Portainer Git-based stacks, do not rely on automatic `.env` loading from subdirectories. Use the Portainer stack editor or the "Load variables from .env file" option instead.
+
+## Locally built stack: `media/custom/mcp-telegram`
+
+Every other stack runs a prebuilt registry image. `mcp-telegram` has none - upstream ships
+source only - so that service carries a `build:` context pointing at the upstream git repo
+and tags the result as `mcp-telegram:latest` on the host.
+
+- The image is built on the host from that context (first `docker compose run` or `up`);
+  later starts reuse it. Rebuild with `docker compose build mcp-telegram` to follow
+  upstream - there is no registry to pull from.
+- Not Watchtower-labelled: the tag never moves on its own, so the label could only restart
+  a container it cannot upgrade.
+
+It runs upstream's `serve` mode: a single owner of the Telegram connection with no stdio,
+so clients attach and detach freely.
+
+### First-time login (creates the session)
+
+`serve` cannot connect until a session file exists, and on a fresh host no container is
+running yet - so the first login runs as a one-off container built from the same service
+definition, not with `docker exec`:
+
+```bash
+cd media/custom
+cp .env.example .env        # then fill in TELEGRAM_API_ID / TELEGRAM_API_HASH
+mkdir -p -m 700 /srv/docker/appdata/mcp-telegram
+docker compose run --rm --entrypoint node mcp-telegram dist/qr-login-cli.js
+```
+
+- The first `run` builds the image, so it takes a few minutes on a cold host.
+- A QR code is drawn in that terminal. Scan it under Telegram → Settings → Devices →
+  Link Desktop Device. On an account with two-step verification the CLI asks for the
+  password interactively, or reads it from `TELEGRAM_2FA_PASSWORD`.
+- Success writes `session` into `/srv/docker/appdata/mcp-telegram/`. Treat that directory
+  like a password: back it up, never commit it, never sync it to a share.
+
+Then start the stack:
+
+```bash
+docker compose up -d mcp-telegram
+```
+
+### Attaching a client
+
+Nothing is published on a port: clients shell into the running daemon container, which
+bridges stdio to `/root/.mcp-telegram/daemon.sock`:
+
+```bash
+docker exec -i mcp-telegram node dist/index.js
+```
+
+That is the command an MCP client (Claude Code, Cursor, pi, ...) should spawn as its stdio
+server. From another machine, hop through ssh:
+
+```bash
+ssh docker-media docker exec -i mcp-telegram node dist/index.js
+```
+
+Only the daemon needs `TELEGRAM_API_ID` / `TELEGRAM_API_HASH`; attached clients connect
+without credentials.
+
+### Sending and receiving files
+
+`/mnt/nas/media/telegram` is mounted at `/media`, and `MCP_TELEGRAM_FILE_DIRS=/media` makes
+it the only allowed root for `telegram-send-file`, `telegram-send-album`,
+`telegram-send-voice` and `telegram-download-media`. Upstream *replaces* its default
+home+temp list with that variable, so paths outside `/media` are refused - append further
+roots there (separated by `:`) if you need them.
+
+### Re-login
+
+Once the container is running, a re-login (expired session, different account) can reuse
+it instead of spawning a one-off container:
+
+```bash
+docker exec -it mcp-telegram node dist/qr-login-cli.js
+docker compose restart mcp-telegram   # drop the old connection, pick up the new session
+```
+
+If Telegram is unreachable from this host, set the proxy keys (`TELEGRAM_PROXY_IP`,
+`TELEGRAM_PROXY_PORT`, ...) on the service as well - see the upstream README.
 
 ## Automatic image updates
 
@@ -90,6 +171,8 @@ keeps a floating tag. Several services are still pinned and are deliberately **n
 labelled, because their tag never moves:
 `admin/guacd:1.6.0`, `dashboard/sun-panel:1.3.0`, `custom/vidlens-server:1.0.1`,
 `custom/telegram-assistant:1.0.0`, `games/emulatorjs:amd64-1.9.2`.
+`custom/mcp-telegram` is excluded for a different reason: it is built from source on the
+host and has no registry image at all, so there is nothing for Watchtower to compare.
 
 `infra/git` carries two pins for a reason other than "the tag never moves": `gitea:28.4.0`,
 because every minor release runs forward-only database migrations, and `runner:6.0.1-dind`,
